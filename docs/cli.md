@@ -102,7 +102,9 @@ the host writes to GitHub.
 A dry run prints one line per finding (severity, location, title) without the
 explanation. To read the explanations, add `--json` and use `findings[].commentary`
 (each finding also carries `severity`, `filePath`, `line`, `confidence`, and
-`title`), or open the cached result at `.gem-pr-cache/pr_<PR_NUMBER>_<head_sha>.json`.
+`title`), or open the cached result at `.gem-pr-cache/pr_<PR_NUMBER>_<short_sha>.json`,
+where `<short_sha>` is the first seven characters of the head SHA. The latest
+result for a PR is also at `.gem-pr-cache/pr_<PR_NUMBER>.json`.
 
 ```bash
 node scripts/dogfood-pr.mjs 42 --dry-run --json

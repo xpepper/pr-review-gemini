@@ -27,7 +27,7 @@ node ~/.copilot/installed-plugins/<marketplace>/gem-pr-review/scripts/dogfood-pr
 
 That path is for a marketplace installation. For a direct installation (`copilot plugin install xpepper/pr-review-gemini`), or when the path does not exist, take the plugin directory from the `cache_path` field of the `gem-pr-review` entry under `installedPlugins` in `~/.copilot/config.json`. Stay in the repository under review and pass `<cache_path>/scripts/dogfood-pr.mjs` to `node` with the same arguments.
 
-The plain output lists one line per finding (severity, location, title). `--json` adds each explanation in `findings[].commentary`. The findings are also cached in `.gem-pr-cache/pr_<PR_NUMBER>_<head_sha>.json`, so `--publish-cached` can publish a selection later without rerunning inference.
+The plain output lists one line per finding (severity, location, title). `--json` adds each explanation in `findings[].commentary`. The findings are also cached in `.gem-pr-cache/pr_<PR_NUMBER>_<short_sha>.json` (the first seven characters of the head SHA; `pr_<PR_NUMBER>.json` holds the latest result), so `--publish-cached` can publish a selection later without rerunning inference.
 
 ---
 
