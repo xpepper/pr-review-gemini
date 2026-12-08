@@ -101,6 +101,19 @@ is live, and the Action is listed in Code quality and Continuous integration.
     trusts unvalidated error entries (errors are produced in-process by the
     dispatcher) and the P2 on non-CSI escape residue (only printable text
     remains once control characters are removed).
+  - Completed (PR #87, squash-merged as `b801dac` on 2026-12-08, docs only): the skill
+    and `docs/cli.md` say what to do when the `gem_pr_review_*` MCP tools are
+    not loaded (from the repository under review, run the installed plugin's
+    `scripts/dogfood-pr.mjs <PR> --dry-run --json`; `cache_path` in `~/.copilot/config.json` locates it
+    after a direct install) and where the finding explanations are
+    (`findings[].commentary`, `.gem-pr-cache/pr_<N>_<short_sha>.json`, or the
+    `pr_<N>.json` alias). Both review threads were addressed before merge.
+  - Recorded, not actioned (PR #87 self-review P2s): document the
+    `owner__name__` cache filename prefix that `--repo` adds; check whether
+    `COPILOT_HOME` relocates the plugin directory and `config.json`.
+  - Not yet investigated: why the MCP server did not load in the Copilot CLI
+    session that prompted PR #87 (`mcp.json` launches `server/index.js` by a
+    relative path).
 - [x] Add a host-controlled documentation consistency check after the verified
   PR #46 false negative: select `tests/skills.test.mjs` only for documentation
   changes, skip untrusted or PR-modified tests, and block on a selected failure.
