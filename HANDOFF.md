@@ -3,9 +3,19 @@
 ## Current State
 
 * **Repository**: `https://github.com/xpepper/pr-review-gemini`
-* **`main`**: at `5bfcae0` after the CI-pipeline increments (PRs #80–#83),
-  which added the shared CI workflow, bundle/action contract tests, and the
-  release gate on top of the PR #73 trusted Action-contract consolidation.
+* **`main`**: at `b801dac`. Since the CI-pipeline increments (PRs #80–#83):
+  CI gates recorded in docs (#84), CI workflow contract test and SemVer
+  prerelease support (#85), release `v1.0.2` (`2e9cb02`), a validated
+  release operator runbook (#86), and the MCP-fallback docs (#87).
+* **PR #87** ([link](https://github.com/xpepper/pr-review-gemini/pull/87),
+  squash-merged as `b801dac` on 2026-12-08), docs only. The skill now
+  says what to do when the `gem_pr_review_*` MCP tools are not loaded: from
+  the repository under review, run the installed plugin's
+  `scripts/dogfood-pr.mjs <PR> --dry-run --json`.
+  Both review threads were addressed (`7630083`: plugin directory after a
+  direct install; `8da6cbb`: short-SHA cache filename and `pr_<N>.json`
+  alias) and resolved before merge. The fixes ship after `v1.0.2`, so
+  installed plugins get them with the next release.
 * **Branch protection**: `main` is protected — required checks `checks (20)`
   and `checks (24)`, admin bypass (`enforce_admins: false`), no required
   approvals, force pushes and deletions blocked (conversation resolution
@@ -14,20 +24,20 @@
 * **Release flow**: unchanged for the operator — `npm run release` locally,
   then the dispatch; `release.yml` gates publish on `verify-tag` plus the
   shared CI at the tag ref.
-* **Release**: `v1.0.1` is published at
-  https://github.com/xpepper/pr-review-gemini/releases/tag/v1.0.1. The required
-  `copilot_token` input intentionally breaks the prior Action environment-only
-  contract; migration guidance is in the Action documentation.
-* **Test Suite**: `npm test` green after adding release-parser and Action-path
-  regression coverage; manifests remain synchronized at `1.0.1`.
+* **Release**: `v1.0.2` (Latest) is published at
+  https://github.com/xpepper/pr-review-gemini/releases/tag/v1.0.2. Since
+  `v1.0.0`, the required `copilot_token` input intentionally breaks the prior
+  Action environment-only contract; migration guidance is in the Action
+  documentation.
+* **Test Suite**: `npm test` green (914 tests on the PR #87 branch);
+  manifests synchronized at `1.0.2`.
 * **Marketplaces**:
   * GitHub Action listing: [Gem PR Review](https://github.com/marketplace/actions/gem-pr-review).
   * Copilot plugin marketplace: [`xpepper/copilot-plugins`](https://github.com/xpepper/copilot-plugins)
-    now tracks `gem-pr-review` at `version 1.0.1` / `ref v1.0.1` (marketplace PR
-    [#2](https://github.com/xpepper/copilot-plugins/pull/2)).
+    tracks `gem-pr-review` at `version 1.0.2`.
 * **Docs examples** in `README.md`, `docs/installation.md`, and
-  `docs/github-action.md` now pin the immutable release commit
-  `@d8b3ae8f104e4e7a95ca129072c04148f3f5ddb2` with a `v1.0.1` annotation.
+  `docs/github-action.md` still pin the `v1.0.1` commit
+  `@d8b3ae8f104e4e7a95ca129072c04148f3f5ddb2`, not `v1.0.2` (`2e9cb02`).
 * **Follow-ups**: #65 is complete through PR #73. #66 tracks conservative
   stale-install cleanup on persistent self-hosted runners. SARIF export remains
   deferred.
@@ -41,9 +51,17 @@
 
 ## Next Actions
 
-1. Dogfood a downstream workflow using `copilot_token` and verify the
+1. Decide whether the README and docs Action examples should move their pin
+   from `v1.0.1` to `v1.0.2`.
+2. Possible follow-ups from the PR #87 self-review, not yet filed as issues:
+   cache filenames get an `owner__name__` prefix when `--repo owner/name` is
+   passed (confirmed in `src/cache.js`, undocumented); a `COPILOT_HOME`
+   override may move `config.json` and `installed-plugins` (not verified).
+3. Issue #58 (marketplace still pins `v0.3.3`) looks stale: the marketplace
+   lists `1.0.2`. Confirm and close it.
+4. Dogfood a downstream workflow using `copilot_token` and verify the
    `v0.4.0` migration path in a real consumer repository.
-2. Implement #66's conservative stale Copilot CLI install cleanup on persistent
+5. Implement #66's conservative stale Copilot CLI install cleanup on persistent
    self-hosted runners.
 
 ## Recently Landed
