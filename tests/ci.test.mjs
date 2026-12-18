@@ -2853,6 +2853,13 @@ runs:
       assert.match(content, /needs:\s*\[verify-tag, ci\]/);
       assert.match(content, /if:\s*github\.event_name\s*==\s*['"]workflow_dispatch['"]/);
       assert.match(content, /name:\s*['"]Publish GitHub Release['"]/);
+      const verifyTagStart = content.indexOf('  verify-tag:');
+      const ciJobStart = content.indexOf('  ci:', verifyTagStart);
+      assert.ok(verifyTagStart >= 0 && ciJobStart > verifyTagStart, 'verify-tag job must precede ci job');
+      const verifyTagBlock = content.slice(verifyTagStart, ciJobStart);
+      assert.match(verifyTagBlock, /name:\s*['"]?Verify Marketplace Consistency['"]?/);
+      assert.match(verifyTagBlock, /run:\s*npm run marketplace:check/);
+      assert.doesNotMatch(verifyTagBlock, /GH_TOKEN:\s*\$\{\{\s*secrets\.GITHUB_TOKEN\s*\}\}/);
       const existingReleaseCheck = content.indexOf('releases/tags/${TAG_NAME}');
       const releaseCreation = content.indexOf('gh release create "$TAG_NAME"');
       assert.ok(existingReleaseCheck >= 0, 'publish job must reject an existing release');
