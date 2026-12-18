@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.1.0] - 2026-12-18
+
+### 🚀 Features
+
+- remove PR self-reference warning and fold review summary sections (#93) (#93) (`1ded44e`)
+- add marketplace consistency check to release verify-tag gate (#89) (#89) (`a7039f0`)
+
+### 📝 Documentation
+
+- remove superpowers docs (`7d5c510`)
+- update handoff and plan for v1.0.2 and PR #87 (#88) (#87) (`ba5b7a4`)
+- say what to do when the MCP tools are not loaded (#87) (#87) (`b801dac`)
+- add validated release operator runbook (#86) (#86) (`3be7997`)
+
 ## [1.0.2] - 2026-09-17
 
 ### 🐛 Bug Fixes
