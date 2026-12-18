@@ -117,6 +117,12 @@ is live, and the Action is listed in Code quality and Continuous integration.
 - [x] Add a host-controlled documentation consistency check after the verified
   PR #46 false negative: select `tests/skills.test.mjs` only for documentation
   changes, skip untrusted or PR-modified tests, and block on a selected failure.
+- [x] Add a marketplace consistency check (issue #58, branch
+  `feat/marketplace-consistency-check`): `scripts/check-marketplace.mjs`
+  (`npm run marketplace:check`) verifies the `gem-pr-review` entry in
+  `xpepper/copilot-plugins` points at this repo root, pins `source.ref` to
+  `v<version>`, and matches either `plugin.json` or the latest published GitHub
+  Release; wired into `.github/workflows/release.yml`'s `verify-tag` job.
 - [ ] Defer larger capabilities, including SARIF export, until dogfooding evidence
   establishes a user need.
 

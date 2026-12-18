@@ -11,6 +11,7 @@
     "install-hook": "node scripts/self-review.mjs --install-hook",
     "ci-review": "node scripts/ci-action.mjs",
     "version:check": "node scripts/bump-version.mjs --check",
+    "marketplace:check": "node scripts/check-marketplace.mjs",
     "bump": "node scripts/bump-version.mjs",
     "release": "node scripts/bump-version.mjs auto --release"
   },

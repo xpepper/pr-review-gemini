@@ -57,8 +57,10 @@
    cache filenames get an `owner__name__` prefix when `--repo owner/name` is
    passed (confirmed in `src/cache.js`, undocumented); a `COPILOT_HOME`
    override may move `config.json` and `installed-plugins` (not verified).
-3. Issue #58 (marketplace still pins `v0.3.3`) looks stale: the marketplace
-   lists `1.0.2`. Confirm and close it.
+3. Merge the #58 marketplace consistency gate PR (`feat/marketplace-consistency-check`):
+   the `v0.3.3` -> `v0.4.0` symptom was already superseded (`xpepper/copilot-plugins`
+   now lists `1.0.2` / `v1.0.2`), and `scripts/check-marketplace.mjs` prevents
+   recurrence via `npm run marketplace:check` and the `verify-tag` job.
 4. Dogfood a downstream workflow using `copilot_token` and verify the
    `v0.4.0` migration path in a real consumer repository.
 5. Implement #66's conservative stale Copilot CLI install cleanup on persistent
