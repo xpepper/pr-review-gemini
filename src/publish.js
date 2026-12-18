@@ -86,7 +86,7 @@ export function parseMarkdownFindings(input) {
 
   // 3. Parse Markdown heading blocks:
   // e.g. ### [P1] Title or ### Finding: [P2] Title
-  const headingSectionRegex = /(?:^|\n)#{1,4}\s+(?:Finding(?:\s+\d+)?:?\s*)?(?:\[(P[0-3]|nit)\])?\s*([^\n]+)\n([\s\S]*?)(?=(?:\n#{1,4}\s+)|\n\s*<\/details>|$)/gi;
+  const headingSectionRegex = /(?:^|\n)#{1,4}\s+(?:Finding(?:\s+\d+)?:?\s*)?(?:\[(P[0-3]|nit)\])?\s*([^\n]+)\n([\s\S]*?)(?=(?:\n#{1,4}\s+)|$)/gi;
   let match;
   let hasHeadingFindings = false;
   const findings = [];
@@ -94,7 +94,7 @@ export function parseMarkdownFindings(input) {
   while ((match = headingSectionRegex.exec(text)) !== null) {
     const rawHeaderSeverity = match[1];
     const headerTitle = match[2]?.trim() || '';
-    const sectionBody = match[3] || '';
+    const sectionBody = truncateBeforeUnfencedDetailsClose(match[3] || '');
 
     // Extract fields from section body:
     // - **File**: `path` or File: path
@@ -145,14 +145,14 @@ export function parseMarkdownFindings(input) {
 
   // 4. Parse bullet-list style findings:
   // e.g. - **[P0]** `src/auth.js:45` (confidence: 0.9): Commentary
-  const bulletRegex = /(?:^|\n)\s*[-*]\s*(?:\*\*\[(P[0-3]|nit)\]\*\*|\[(P[0-3]|nit)\])\s*(?:`?([^`:\s]+):(\d+)`?)?\s*(?:\(confidence:\s*([0-9.]+%?)\))?:?\s*([\s\S]*?)(?=(?:\n\s*[-*]\s*(?:\*\*\[|\[)(?:P[0-3]|nit))|\n\s*<\/details>|$)/gi;
+  const bulletRegex = /(?:^|\n)\s*[-*]\s*(?:\*\*\[(P[0-3]|nit)\]\*\*|\[(P[0-3]|nit)\])\s*(?:`?([^`:\s]+):(\d+)`?)?\s*(?:\(confidence:\s*([0-9.]+%?)\))?:?\s*([\s\S]*?)(?=(?:\n\s*[-*]\s*(?:\*\*\[|\[)(?:P[0-3]|nit))|$)/gi;
 
   while ((match = bulletRegex.exec(text)) !== null) {
     const sev = match[1] || match[2];
     const path = match[3];
     const line = match[4];
     const conf = match[5];
-    const commentary = match[6]?.trim() || '';
+    const commentary = truncateBeforeUnfencedDetailsClose(match[6] || '').trim();
 
     findings.push({
       title: '',
@@ -321,26 +321,52 @@ function escapeSummaryTitle(title) {
     .replace(/>/g, '&gt;');
 }
 
+function updateFenceState(line, activeFence) {
+  const fenceMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
+  if (activeFence) {
+    if (
+      fenceMatch &&
+      fenceMatch[1][0] === activeFence[0] &&
+      fenceMatch[1].length >= activeFence.length &&
+      /^[ \t]*\r?$/.test(fenceMatch[2])
+    ) {
+      return { activeFence: null, inFence: true };
+    }
+    return { activeFence, inFence: true };
+  }
+  if (fenceMatch && !(fenceMatch[1][0] === '`' && fenceMatch[2].includes('`'))) {
+    return { activeFence: fenceMatch[1], inFence: true };
+  }
+  return { activeFence: null, inFence: false };
+}
+
+function truncateBeforeUnfencedDetailsClose(text) {
+  if (!text) return '';
+  const lines = text.split(/\r?\n/);
+  let activeFence = null;
+  const kept = [];
+
+  for (const line of lines) {
+    const state = updateFenceState(line, activeFence);
+    activeFence = state.activeFence;
+    if (!state.inFence && /^\s*<\/details>/i.test(line)) {
+      break;
+    }
+    kept.push(line);
+  }
+
+  return kept.join('\n');
+}
+
 function escapeCollapsibleBoundaryTags(content) {
   const lines = content.split('\n');
   let activeFence = null;
 
   return lines
     .map((line) => {
-      const fenceMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
-      if (activeFence) {
-        if (
-          fenceMatch &&
-          fenceMatch[1][0] === activeFence[0] &&
-          fenceMatch[1].length >= activeFence.length &&
-          /^[ \t]*\r?$/.test(fenceMatch[2])
-        ) {
-          activeFence = null;
-        }
-        return line;
-      }
-      if (fenceMatch && !(fenceMatch[1][0] === '`' && fenceMatch[2].includes('`'))) {
-        activeFence = fenceMatch[1];
+      const state = updateFenceState(line, activeFence);
+      activeFence = state.activeFence;
+      if (state.inFence) {
         return line;
       }
       return line.replace(

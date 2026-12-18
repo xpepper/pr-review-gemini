@@ -516,6 +516,51 @@ new file mode 100644
       assert.doesNotMatch(parsedDemoted[0].commentary, /<\/details>/);
     });
 
+    it('parseMarkdownFindings preserves fenced </details> inside wrapped heading and bullet commentary', () => {
+      const wrappedHeading = formatCollapsibleSection(
+        'Additional Findings',
+        [
+          '### [P1] Handle closing tag',
+          '- **File**: `src/publish.js:10`',
+          '- **Side**: RIGHT',
+          '',
+          'Example:',
+          '```markdown',
+          '</details>',
+          '```',
+          'Keep trailing note.',
+        ].join('\n')
+      );
+      const parsedHeading = parseMarkdownFindings(wrappedHeading);
+      assert.equal(parsedHeading.length, 1);
+      assert.equal(
+        parsedHeading[0].commentary,
+        ['Example:', '```markdown', '</details>', '```', 'Keep trailing note.'].join('\n')
+      );
+
+      const formattedBullet = formatReviewSummary({
+        summary: '## PR Review Summary',
+        demotedFindings: [
+          {
+            severity: 'P2',
+            filePath: 'src/publish.js',
+            line: 99,
+            demoteReason: 'Line 99 is outside diff hunks',
+            commentary: [
+              'Example:',
+              '```markdown',
+              '</details>',
+              '```',
+              'Still part of finding.',
+            ].join('\n'),
+          },
+        ],
+      });
+      const parsedBullet = parseMarkdownFindings(formattedBullet);
+      assert.equal(parsedBullet.length, 1);
+      assert.match(parsedBullet[0].commentary, /```markdown\n  <\/details>\n  ```\n  Still part of finding\.$/);
+    });
+
     it('formatCollapsibleSection escapes delimiter and HTML tags while preserving code blocks and Markdown', () => {
       const escapedTitle = formatCollapsibleSection(
         'Title </summary></details><script>alert(1)</script>\nLine 2',
