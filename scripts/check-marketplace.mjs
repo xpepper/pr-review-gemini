@@ -32,8 +32,11 @@ export const DEFAULT_MANIFEST_URL =
   `https://api.github.com/repos/${MARKETPLACE_REPO}/contents/${MANIFEST_PATH}`;
 export const DEFAULT_LATEST_RELEASE_URL =
   `https://api.github.com/repos/${PLUGIN_REPO}/releases/latest`;
+export const MAX_RESPONSE_BYTES = 1024 * 1024;
 
+const GITHUB_API_ORIGIN = 'https://api.github.com';
 const REQUEST_TIMEOUT_MS = 30_000;
+const KNOWN_FLAGS = new Set(['-h', '--help', '-v', '--version']);
 
 export function printUsage(output = console.log) {
   output(`
@@ -55,6 +58,14 @@ Environment:
 `);
 }
 
+function isTrustedGitHubApiUrl(parsed) {
+  return (
+    parsed.origin === GITHUB_API_ORIGIN &&
+    !parsed.username &&
+    !parsed.password
+  );
+}
+
 function buildGitHubHeaders(url, { accept, token = null }) {
   const parsed = new URL(url);
   if (parsed.protocol !== 'https:') {
@@ -66,24 +77,61 @@ function buildGitHubHeaders(url, { accept, token = null }) {
     Accept: accept,
     'User-Agent': `${PLUGIN_NAME}-marketplace-check`,
   };
-  if (token && parsed.host === 'api.github.com') {
+  if (token && isTrustedGitHubApiUrl(parsed)) {
     headers.Authorization = `Bearer ${token}`;
   }
   return headers;
 }
 
 function resolveSameRepoReleaseToken(url, env) {
+  const parsed = new URL(url);
+  if (!isTrustedGitHubApiUrl(parsed)) {
+    return null;
+  }
   if (env.GH_TOKEN) {
     return env.GH_TOKEN;
   }
   if (!env.GITHUB_TOKEN || !env.GITHUB_REPOSITORY) {
     return null;
   }
-  const parsed = new URL(url);
   if (parsed.pathname === `/repos/${env.GITHUB_REPOSITORY}/releases/latest`) {
     return env.GITHUB_TOKEN;
   }
   return null;
+}
+
+async function readBoundedJson(response, { maxBytes = MAX_RESPONSE_BYTES, label }) {
+  const contentLengthHeader = response.headers?.get?.('content-length');
+  if (contentLengthHeader !== null && contentLengthHeader !== undefined && contentLengthHeader !== '') {
+    const contentLength = Number(contentLengthHeader);
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+      await response.body?.cancel?.().catch(() => {});
+      throw new Error(`${label} response exceeds maximum size of ${maxBytes} bytes`);
+    }
+  }
+  if (!response.body?.getReader) {
+    throw new Error(`${label} response body is missing or unreadable`);
+  }
+  const reader = response.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) {
+        break;
+      }
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(`${label} response exceeds maximum size of ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'));
 }
 
 /**
@@ -110,7 +158,7 @@ export async function fetchMarketplaceManifest({
       `marketplace ${MARKETPLACE_REPO} manifest fetch failed: HTTP ${response.status}`
     );
   }
-  return response.json();
+  return readBoundedJson(response, { label: `marketplace ${MARKETPLACE_REPO} manifest` });
 }
 
 /**
@@ -139,7 +187,7 @@ export async function fetchLatestReleaseVersion({
       `${PLUGIN_REPO} latest release fetch failed: HTTP ${response.status}`
     );
   }
-  const data = await response.json();
+  const data = await readBoundedJson(response, { label: `${PLUGIN_REPO} latest release` });
   const tagName = data?.tag_name;
   if (typeof tagName !== 'string' || !tagName.startsWith('v')) {
     throw new Error(
@@ -303,6 +351,12 @@ export async function runMarketplaceCheck({
 
 export async function main() {
   const rawArgs = process.argv.slice(2);
+  const unknownArgs = rawArgs.filter((arg) => !KNOWN_FLAGS.has(arg));
+  if (unknownArgs.length > 0) {
+    console.error(`Unknown argument(s): ${unknownArgs.join(' ')}`);
+    printUsage(console.error);
+    process.exit(1);
+  }
   handleCommonFlags(rawArgs, { printUsage });
   const result = await runMarketplaceCheck();
   process.exit(result.exitCode);

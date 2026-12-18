@@ -12,6 +12,7 @@ import {
   PLUGIN_ROOT,
   DEFAULT_MANIFEST_URL,
   DEFAULT_LATEST_RELEASE_URL,
+  MAX_RESPONSE_BYTES,
   checkMarketplaceConsistency,
   fetchMarketplaceManifest,
   fetchLatestReleaseVersion,
@@ -256,11 +257,7 @@ describe('Marketplace consistency check', () => {
       const seenHeaders = [];
       const fakeFetch = async (url, init) => {
         seenHeaders.push({ url, headers: init.headers });
-        return {
-          ok: true,
-          status: 200,
-          json: async () => makeManifest(),
-        };
+        return new Response(JSON.stringify(makeManifest()), { status: 200 });
       };
 
       await fetchMarketplaceManifest({
@@ -290,11 +287,7 @@ describe('Marketplace consistency check', () => {
       const seenHeaders = [];
       const fakeFetch = async (url, init) => {
         seenHeaders.push({ url, headers: init.headers });
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ tag_name: 'v1.0.2' }),
-        };
+        return new Response(JSON.stringify({ tag_name: 'v1.0.2' }), { status: 200 });
       };
 
       await fetchLatestReleaseVersion({
@@ -311,6 +304,44 @@ describe('Marketplace consistency check', () => {
         fetchFn: fakeFetch,
       });
       assert.equal(seenHeaders[1].headers.Authorization, undefined);
+
+      await fetchLatestReleaseVersion({
+        url: `https://evil.example/repos/${PLUGIN_REPO}/releases/latest`,
+        env: { GITHUB_TOKEN: 'repo-token', GITHUB_REPOSITORY: PLUGIN_REPO },
+        fetchFn: fakeFetch,
+      });
+      assert.equal(seenHeaders[2].headers.Authorization, undefined);
+
+      await fetchLatestReleaseVersion({
+        url: `https://api.github.com:8443/repos/${PLUGIN_REPO}/releases/latest`,
+        env: { GITHUB_TOKEN: 'repo-token', GITHUB_REPOSITORY: PLUGIN_REPO },
+        fetchFn: fakeFetch,
+      });
+      assert.equal(seenHeaders[3].headers.Authorization, undefined);
+    });
+
+    it('rejects oversized API responses by Content-Length and streamed byte count', async () => {
+      await assert.rejects(
+        () => fetchMarketplaceManifest({
+          url: DEFAULT_MANIFEST_URL,
+          env: {},
+          fetchFn: async () => new Response('{}', {
+            status: 200,
+            headers: { 'content-length': String(MAX_RESPONSE_BYTES + 1) },
+          }),
+        }),
+        /exceeds maximum size/
+      );
+
+      const oversizedPayload = JSON.stringify({ padding: 'x'.repeat(MAX_RESPONSE_BYTES + 10) });
+      await assert.rejects(
+        () => fetchLatestReleaseVersion({
+          url: DEFAULT_LATEST_RELEASE_URL,
+          env: {},
+          fetchFn: async () => new Response(oversizedPayload, { status: 200 }),
+        }),
+        /exceeds maximum size/
+      );
     });
 
     it('throws on non-OK HTTP responses from marketplace manifest fetch', async () => {
@@ -328,14 +359,14 @@ describe('Marketplace consistency check', () => {
       const ok = await fetchLatestReleaseVersion({
         url: DEFAULT_LATEST_RELEASE_URL,
         env: {},
-        fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ tag_name: 'v1.2.3-beta.1' }) }),
+        fetchFn: async () => new Response(JSON.stringify({ tag_name: 'v1.2.3-beta.1' }), { status: 200 }),
       });
       assert.deepEqual(ok, { version: '1.2.3-beta.1' });
 
       const missing = await fetchLatestReleaseVersion({
         url: DEFAULT_LATEST_RELEASE_URL,
         env: {},
-        fetchFn: async () => ({ ok: false, status: 404, json: async () => ({ message: 'Not Found' }) }),
+        fetchFn: async () => new Response(JSON.stringify({ message: 'Not Found' }), { status: 404 }),
       });
       assert.deepEqual(missing, { version: null });
 
@@ -343,7 +374,7 @@ describe('Marketplace consistency check', () => {
         () => fetchLatestReleaseVersion({
           url: DEFAULT_LATEST_RELEASE_URL,
           env: {},
-          fetchFn: async () => ({ ok: false, status: 500, json: async () => ({}) }),
+          fetchFn: async () => new Response('{}', { status: 500 }),
         }),
         /HTTP 500/
       );
@@ -352,7 +383,7 @@ describe('Marketplace consistency check', () => {
         () => fetchLatestReleaseVersion({
           url: DEFAULT_LATEST_RELEASE_URL,
           env: {},
-          fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ tag_name: '1.0.2' }) }),
+          fetchFn: async () => new Response(JSON.stringify({ tag_name: '1.0.2' }), { status: 200 }),
         }),
         /tag_name/
       );
@@ -361,7 +392,7 @@ describe('Marketplace consistency check', () => {
         () => fetchLatestReleaseVersion({
           url: DEFAULT_LATEST_RELEASE_URL,
           env: {},
-          fetchFn: async () => ({ ok: true, status: 200, json: async () => ({ tag_name: 'vnot-semver' }) }),
+          fetchFn: async () => new Response(JSON.stringify({ tag_name: 'vnot-semver' }), { status: 200 }),
         }),
         /tag_name/
       );
@@ -387,11 +418,10 @@ describe('Marketplace consistency check', () => {
         const result = await runMarketplaceCheck({
           rootDir,
           io,
-          fetchFn: async (url) => ({
-            ok: true,
-            status: 200,
-            json: async () => (url === DEFAULT_MANIFEST_URL ? makeManifest() : { tag_name: 'v1.0.2' }),
-          }),
+          fetchFn: async (url) => new Response(
+            JSON.stringify(url === DEFAULT_MANIFEST_URL ? makeManifest() : { tag_name: 'v1.0.2' }),
+            { status: 200 }
+          ),
           env: {},
         });
         assert.equal(result.exitCode, 0);
@@ -410,11 +440,10 @@ describe('Marketplace consistency check', () => {
         const result = await runMarketplaceCheck({
           rootDir,
           io,
-          fetchFn: async (url) => ({
-            ok: true,
-            status: 200,
-            json: async () => (url === DEFAULT_MANIFEST_URL ? makeManifest() : { tag_name: 'v1.0.2' }),
-          }),
+          fetchFn: async (url) => new Response(
+            JSON.stringify(url === DEFAULT_MANIFEST_URL ? makeManifest() : { tag_name: 'v1.0.2' }),
+            { status: 200 }
+          ),
           env: {},
         });
         assert.equal(result.exitCode, 0);
@@ -432,15 +461,14 @@ describe('Marketplace consistency check', () => {
         const result = await runMarketplaceCheck({
           rootDir,
           io,
-          fetchFn: async (url) => ({
-            ok: true,
-            status: 200,
-            json: async () => (
+          fetchFn: async (url) => new Response(
+            JSON.stringify(
               url === DEFAULT_MANIFEST_URL
                 ? makeManifest({ version: '0.3.3', source: { ref: 'v0.3.3' } })
                 : { tag_name: 'v0.4.0' }
             ),
-          }),
+            { status: 200 }
+          ),
           env: {},
         });
         assert.equal(result.exitCode, 1);
@@ -498,6 +526,18 @@ describe('Marketplace consistency check', () => {
       assert.match(stdout, /Usage: node scripts\/check-marketplace\.mjs/);
       assert.match(stdout, /GEM_MARKETPLACE_MANIFEST_URL/);
       assert.match(stdout, /GEM_LATEST_RELEASE_URL/);
+    });
+
+    it('rejects unknown CLI arguments with exit code 1 and prints usage', async () => {
+      await assert.rejects(
+        () => execFileAsync('node', ['scripts/check-marketplace.mjs', '--strict']),
+        (err) => {
+          assert.equal(err.code, 1);
+          assert.match(err.stderr, /Unknown argument.*--strict/);
+          assert.match(err.stderr, /Usage: node scripts\/check-marketplace\.mjs/);
+          return true;
+        }
+      );
     });
   });
 });
