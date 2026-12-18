@@ -15,6 +15,7 @@ the identical version and are checked for drift:
 | Command | What it does |
 | --- | --- |
 | `npm run version:check` | Verifies all four manifests agree; exits non-zero on drift. |
+| `npm run marketplace:check` | Verifies the `gem-pr-review` entry in `xpepper/copilot-plugins` points at this repository root, pins `source.ref` to `v<version>`, and matches either `plugin.json` or the latest published GitHub Release. |
 | `npm run bump` | Bumps the manifests. Target `auto` (default), `patch`, `minor`, `major`, or an explicit `x.y.z`; options include `--dry-run`, `--changelog`, `--tag`, `--release`. |
 | `npm run release` | `bump auto --release`: computes the next version from conventional commits, writes all four manifests atomically (with rollback on failure), prepends `CHANGELOG.md`, commits `chore(release): v<N>`, and creates the annotated tag `v<N>`. |
 
@@ -32,9 +33,13 @@ Performance, Refactoring, Documentation, Tests, and Maintenance sections.
 ## Release workflow
 
 Pushing a `v*` tag triggers two parallel gates: `verify-tag` (tag ↔
-`package.json` version alignment) and `ci` (the shared reusable workflow
-`.github/workflows/ci.yml`, running manifest sync, the full test suite,
-and spec-conformance checks at the tag ref). Publishing a GitHub Release
+`package.json` version alignment plus `npm run marketplace:check`) and `ci`
+(the shared reusable workflow `.github/workflows/ci.yml`, running manifest
+sync, the full test suite, and spec-conformance checks at the tag ref).
+Because `npm run marketplace:check` accepts either `plugin.json` or the latest
+published GitHub Release, cutting a new release does not force bumping the
+marketplace before the tag exists; skipping a bump after publishing blocks
+the next release's `verify-tag` gate. Publishing a GitHub Release
 is **dispatch-only** and requires both gates green: run the release
 workflow via `workflow_dispatch` with the tag input. Publishing refuses to
 overwrite — if a release already exists for the tag, it fails (delete the
@@ -76,7 +81,9 @@ from another branch leaves them unreachable from `main`.
    `gh run list --workflow=Release --event=workflow_dispatch --limit 1`.
    Publishing fails outright if a release already exists for the tag
    (non-idempotent by design).
-5. Bump the marketplace entry (next section).
+5. Bump the marketplace entry (next section), then run
+   `npm run marketplace:check` to confirm both `version` and `source.ref`
+   match the published release.
 
 ## Marketplace maintenance at release time
 

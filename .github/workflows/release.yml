@@ -45,6 +45,11 @@ jobs:
             exit 1
           fi
 
+      - name: Verify Marketplace Consistency
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: npm run marketplace:check
+
   # Shared merge gate (same definition PRs run). Ref semantics are deliberate:
   # `uses:` resolves the called workflow definition from the caller's commit —
   # the tag commit on tag push, the dispatched branch on workflow_dispatch —
