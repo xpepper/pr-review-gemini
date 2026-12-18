@@ -86,7 +86,7 @@ export function parseMarkdownFindings(input) {
 
   // 3. Parse Markdown heading blocks:
   // e.g. ### [P1] Title or ### Finding: [P2] Title
-  const headingSectionRegex = /(?:^|\n)#{1,4}\s+(?:Finding(?:\s+\d+)?:?\s*)?(?:\[(P[0-3]|nit)\])?\s*([^\n]+)\n([\s\S]*?)(?=(?:\n#{1,4}\s+)|$)/gi;
+  const headingSectionRegex = /(?:^|\n)#{1,4}\s+(?:Finding(?:\s+\d+)?:?\s*)?(?:\[(P[0-3]|nit)\])?\s*([^\n]+)\n([\s\S]*?)(?=(?:\n#{1,4}\s+)|\n\s*<\/details>|$)/gi;
   let match;
   let hasHeadingFindings = false;
   const findings = [];
@@ -314,9 +314,51 @@ export function formatInlineComment(finding) {
   return parts.join('\n');
 }
 
+function escapeSummaryTitle(title) {
+  return String(title ?? '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function escapeCollapsibleBoundaryTags(content) {
+  const lines = content.split('\n');
+  let activeFence = null;
+
+  return lines
+    .map((line) => {
+      const fenceMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
+      if (activeFence) {
+        if (
+          fenceMatch &&
+          fenceMatch[1][0] === activeFence[0] &&
+          fenceMatch[1].length >= activeFence.length &&
+          /^[ \t]*\r?$/.test(fenceMatch[2])
+        ) {
+          activeFence = null;
+        }
+        return line;
+      }
+      if (fenceMatch && !(fenceMatch[1][0] === '`' && fenceMatch[2].includes('`'))) {
+        activeFence = fenceMatch[1];
+        return line;
+      }
+      return line.replace(
+        /(`+)[^\n]*?\1|<(\/?(?:details|summary)\b[^>]*)>|<(\/?(?:details|summary)(?=[\s/>]|$))/gi,
+        (match, codeTicks, fullTag, openTag) => {
+          if (codeTicks) return match;
+          if (fullTag) return `&lt;${fullTag}&gt;`;
+          return `&lt;${openTag}`;
+        }
+      );
+    })
+    .join('\n');
+}
+
 /**
  * Wraps Markdown content in a GitHub Flavored Markdown collapsible `<details>` block.
- * Keeps blank lines around the body so GitHub parses inner Markdown properly.
+ * Keeps blank lines around the body so GitHub parses inner Markdown properly, and
+ * escapes delimiter/HTML tags that could break out of `<summary>` or `<details>`.
  *
  * @param {string} title - Summary label shown while collapsed
  * @param {string} content - Markdown body inside the collapsible block
@@ -325,7 +367,9 @@ export function formatInlineComment(finding) {
 export function formatCollapsibleSection(title, content) {
   const cleanContent = typeof content === 'string' ? content.trim() : '';
   if (!cleanContent) return '';
-  return `<details>\n<summary>${title}</summary>\n\n${cleanContent}\n\n</details>`;
+  const safeTitle = escapeSummaryTitle(title);
+  const safeContent = escapeCollapsibleBoundaryTags(cleanContent);
+  return `<details>\n<summary>${safeTitle}</summary>\n\n${safeContent}\n\n</details>`;
 }
 
 /**

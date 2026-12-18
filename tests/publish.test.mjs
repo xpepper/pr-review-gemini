@@ -488,6 +488,70 @@ new file mode 100644
       assert.doesNotMatch(parsed[0].commentary, /<\/details>/);
     });
 
+    it('parseMarkdownFindings excludes closing </details> tag from heading-section commentary', () => {
+      const wrappedHeading = formatCollapsibleSection(
+        'Additional Findings',
+        '### [P1] Null dereference\n- **File**: `src/calc.js:12`\n- **Side**: RIGHT\n\nCheck for null before reading.'
+      );
+      const parsedHeading = parseMarkdownFindings(wrappedHeading);
+      assert.equal(parsedHeading.length, 1);
+      assert.equal(parsedHeading[0].filePath, 'src/calc.js');
+      assert.equal(parsedHeading[0].line, 12);
+      assert.equal(parsedHeading[0].commentary, 'Check for null before reading.');
+
+      const formattedDemotedWithFileLine = formatReviewSummary({
+        summary: '## PR Review Summary',
+        demotedFindings: [
+          {
+            severity: 'P2',
+            filePath: 'src/calc.js',
+            line: 99,
+            demoteReason: 'Line 99 is outside diff hunks',
+            commentary: 'File: src/other.js\nLine: 10\nSee details above.',
+          },
+        ],
+      });
+      const parsedDemoted = parseMarkdownFindings(formattedDemotedWithFileLine);
+      assert.equal(parsedDemoted.length, 1);
+      assert.doesNotMatch(parsedDemoted[0].commentary, /<\/details>/);
+    });
+
+    it('formatCollapsibleSection escapes delimiter and HTML tags while preserving code blocks and Markdown', () => {
+      const escapedTitle = formatCollapsibleSection(
+        'Title </summary></details><script>alert(1)</script>\nLine 2',
+        'Body text'
+      );
+      assert.equal(
+        escapedTitle,
+        '<details>\n<summary>Title &lt;/summary&gt;&lt;/details&gt;&lt;script&gt;alert(1)&lt;/script&gt; Line 2</summary>\n\nBody text\n\n</details>'
+      );
+
+      const escapedContent = formatCollapsibleSection(
+        'Review Details',
+        [
+          '> Keep blockquote',
+          'Raw </details> and <DETAILS open> and </summary> and </details',
+          'Inline `</details>` stays intact',
+          '```markdown',
+          '</details>',
+          '```',
+          '```mermaid',
+          'A->>B: call',
+          '```',
+        ].join('\n')
+      );
+      assert.match(escapedContent, /> Keep blockquote/);
+      assert.match(
+        escapedContent,
+        /Raw &lt;\/details&gt; and &lt;DETAILS open&gt; and &lt;\/summary&gt; and &lt;\/details/
+      );
+      assert.match(escapedContent, /Inline `<\/details>` stays intact/);
+      assert.match(escapedContent, /```markdown\n<\/details>\n```/);
+      assert.match(escapedContent, /```mermaid\nA->>B: call\n```/);
+      // Only the fenced example and the real closing wrapper remain unescaped
+      assert.equal(escapedContent.match(/^<\/details>$/gm)?.length, 2);
+    });
+
     it('formatReviewSummary leaves clean summary when there are no demoted findings', () => {
       const summary = '## Overall Review\nAll clean.';
       const formatted = formatReviewSummary({
