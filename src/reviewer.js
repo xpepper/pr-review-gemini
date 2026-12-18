@@ -16,6 +16,7 @@ import {
   parseMarkdownFindings,
   classifyFindings,
   formatReviewSummary,
+  formatCollapsibleSection,
   publishReview,
   checkHeadFreshness,
   recoverFindingsFromText,
@@ -1125,14 +1126,19 @@ export async function runReview({
 
         let summary = `## PR Review Summary (gem-pr-review v${PLUGIN_VERSION}, Mode: \`${resolvedMode.name}\` [Incremental])
 
-- **Pull Request**: #${num}${prMetadata.title ? ` (${prMetadata.title})` : ''}
 - **Status**: ℹ️ PR head commit (${currentHeadSha || 'unknown'}) has not changed since the last review. No new commits to evaluate.`;
 
-        if (threadResult.evaluation && threadResult.evaluation.threads.length > 0) {
-          summary += '\n\n' + formatThreadResolutionSummary(threadResult.evaluation);
+        const cleanAddendum = typeof summaryAddendum === 'string' ? summaryAddendum.trim() : '';
+        if (cleanAddendum) {
+          summary += '\n\n' + formatCollapsibleSection('Review Details', cleanAddendum);
         }
-        if (summaryAddendum) {
-          summary += `\n${summaryAddendum}`;
+        if (threadResult.evaluation && threadResult.evaluation.threads.length > 0) {
+          summary +=
+            '\n\n' +
+            formatCollapsibleSection(
+              'Review Thread Verification & Automated Resolution',
+              formatThreadResolutionSummary(threadResult.evaluation)
+            );
         }
 
         collector.recordSafetyDecisions({
@@ -1142,7 +1148,12 @@ export async function runReview({
         collector.end();
         const sameHeadDiagnostics = collector.toObject();
         if (verbose) {
-          summary += '\n\n' + formatDiagnosticReport(sameHeadDiagnostics);
+          summary +=
+            '\n\n' +
+            formatCollapsibleSection(
+              '🔬 Review Execution Diagnostics',
+              formatDiagnosticReport(sameHeadDiagnostics)
+            );
         }
 
         return {
@@ -1319,17 +1330,32 @@ export async function runReview({
 
     const modeLabel = incremental ? `${resolvedMode.name} [Incremental]` : resolvedMode.name;
     const gLine = formatGuidelinesSummaryLine(activeGuidelines);
-    const guidelinesLine = gLine ? `${gLine}\n` : '';
+    const cleanAddendum = typeof summaryAddendum === 'string' ? summaryAddendum.trim() : '';
+    const reviewDetailLines = [`- **Specialist Lenses Inspected**: ${lensesList}`];
+    if (gLine) {
+      reviewDetailLines.push(gLine);
+    }
+    if (isLarge) {
+      reviewDetailLines.push(
+        `- **Diff Transport**: 📦 File-backed transport active (${(diffTransport.byteSize / 1024).toFixed(1)} KB exceeds 200 KB threshold)`
+      );
+    }
+    if (cleanAddendum) {
+      reviewDetailLines.push(cleanAddendum);
+    }
+    const reviewDetailsSection = formatCollapsibleSection(
+      'Review Details',
+      reviewDetailLines.join('\n')
+    );
+
     const allSubagentsFailed = plan.length > 0 && subagentErrors.length >= plan.length;
     const lensFailureMessage = ({ error }) => error?.sanitizedMessage || 'Lens execution failed';
     let summary;
     if (allSubagentsFailed) {
       summary = `## PR Review Summary (gem-pr-review v${PLUGIN_VERSION}, Mode: \`${modeLabel}\`)
 
-- **Pull Request**: #${num}${prMetadata.title ? ` (${prMetadata.title})` : ''}
-- **Specialist Lenses Inspected**: ${lensesList}
 - **Status**: ❌ **Execution Failed**
-${guidelinesLine}${isLarge ? `- **Diff Transport**: 📦 File-backed transport active (${(diffTransport.byteSize / 1024).toFixed(1)} KB exceeds 200 KB threshold)\n` : ''}
+
 > ⚠️ **All specialist review subagents encountered execution errors during analysis.**
 ${subagentErrors.map((e) => `- **${roleNameById.get(e.lensId) || e.lensId}**: ${lensFailureMessage(e)}`).join('\n')}
 
@@ -1337,10 +1363,8 @@ Review was aborted and cannot approve the PR.`;
     } else {
       summary = `## PR Review Summary (gem-pr-review v${PLUGIN_VERSION}, Mode: \`${modeLabel}\`)
 
-- **Pull Request**: #${num}${prMetadata.title ? ` (${prMetadata.title})` : ''}
-- **Specialist Lenses Inspected**: ${lensesList}
 - **Total Findings**: ${deduplicated.length} (${countsSummary})
-${guidelinesLine}${isLarge ? `- **Diff Transport**: 📦 File-backed transport active (${(diffTransport.byteSize / 1024).toFixed(1)} KB exceeds 200 KB threshold)\n` : ''}
+
 ${deduplicated.length === 0 ? '✅ **No defects or blocking issues identified across all evaluated lenses.**' : 'Findings have been analyzed and anchored to unified diff hunks below.'}`;
 
       if (subagentErrors.length > 0) {
@@ -1348,16 +1372,26 @@ ${deduplicated.length === 0 ? '✅ **No defects or blocking issues identified ac
       }
     }
 
+    if (reviewDetailsSection) {
+      summary += '\n\n' + reviewDetailsSection;
+    }
+
     if (revalidation) {
-      summary += '\n\n' + formatRevalidationSummary(revalidation);
+      summary +=
+        '\n\n' +
+        formatCollapsibleSection(
+          'Prior Findings Revalidation (Incremental Re-Review)',
+          formatRevalidationSummary(revalidation)
+        );
     }
 
     if (threadEvaluation && threadEvaluation.threads.length > 0) {
-      summary += '\n\n' + formatThreadResolutionSummary(threadEvaluation);
-    }
-
-    if (summaryAddendum) {
-      summary += `\n${summaryAddendum}`;
+      summary +=
+        '\n\n' +
+        formatCollapsibleSection(
+          'Review Thread Verification & Automated Resolution',
+          formatThreadResolutionSummary(threadEvaluation)
+        );
     }
 
     let architectureResult = null;
@@ -1369,7 +1403,12 @@ ${deduplicated.length === 0 ? '✅ **No defects or blocking issues identified ac
           prMetadata,
         });
         if (architectureResult?.markdown) {
-          summary += '\n\n' + architectureResult.markdown;
+          summary +=
+            '\n\n' +
+            formatCollapsibleSection(
+              '🏗️ Architecture & System Impact',
+              architectureResult.markdown
+            );
         }
         collector.endPhase('architecture', { included: true });
       } catch (err) {
@@ -1490,7 +1529,12 @@ ${deduplicated.length === 0 ? '✅ **No defects or blocking issues identified ac
 
       let finalReviewBody = pubResult.reviewBody;
       if (verbose) {
-        finalReviewBody += '\n\n' + formatDiagnosticReport(diagnosticsData);
+        finalReviewBody +=
+          '\n\n' +
+          formatCollapsibleSection(
+            '🔬 Review Execution Diagnostics',
+            formatDiagnosticReport(diagnosticsData)
+          );
       }
 
       return {
@@ -1555,7 +1599,12 @@ ${deduplicated.length === 0 ? '✅ **No defects or blocking issues identified ac
     const diagnosticsData = collector.toObject();
 
     if (verbose) {
-      summary += '\n\n' + formatDiagnosticReport(diagnosticsData);
+      summary +=
+        '\n\n' +
+        formatCollapsibleSection(
+          '🔬 Review Execution Diagnostics',
+          formatDiagnosticReport(diagnosticsData)
+        );
     }
 
     return {

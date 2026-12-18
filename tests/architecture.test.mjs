@@ -222,6 +222,19 @@ index 2222222..3333333 100644
       assert.ok(result.markdown.includes('### 🏗️ Architecture & System Impact'));
       assert.ok(result.markdown.includes('```mermaid'));
       assert.ok(result.markdown.includes('sequenceDiagram'));
+      assert.doesNotMatch(result.summary, /#21\b/, 'Walkthrough must not emit self-referencing PR #21 link');
+      assert.doesNotMatch(result.markdown, /#21\b/, 'Architecture markdown must not emit self-referencing PR #21 link');
+      assert.match(result.summary, /This pull request \("Auto-Generated PR Architecture Summary"\)/);
+    });
+
+    it('omits placeholder PR #N titles from architecture walkthrough', async () => {
+      const result = await analyzeArchitecture({
+        diffText: prDiff,
+        prMetadata: { number: 89, title: 'PR #89' },
+      });
+
+      assert.doesNotMatch(result.summary, /#89\b/);
+      assert.match(result.summary, /^This pull request affects /);
     });
 
     it('formats clean markdown report with formatArchitectureSummary', () => {

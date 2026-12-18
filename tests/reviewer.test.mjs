@@ -2413,5 +2413,234 @@ index 1111111..2222222 100644
       assert.doesNotMatch(serialized, /diffText/i, 'Diagnostics must not expose diffText');
     });
   });
+
+  describe('Collapsible Review Summary & Self-Reference Removal', () => {
+    const sampleDiff = `diff --git a/src/sample.js b/src/sample.js
+index 1111111..2222222 100644
+--- a/src/sample.js
++++ b/src/sample.js
+@@ -1,3 +1,4 @@
+ function calculate() {
++  console.log("summary test");
+   return 42;
+ }
+`;
+
+    it('omits Pull Request bullet and wraps details, architecture, and diagnostics in <details> blocks', async () => {
+      const result = await runReview({
+        prNumber: 89,
+        mode: 'full',
+        diffText: sampleDiff,
+        prMetadata: { number: 89, title: 'feat: sample change' },
+        runnerFn: async ({ lens }) =>
+          lens.id === 'correctness'
+            ? '- **[P1]** `src/sample.js:2` (confidence: 0.9): Avoid debug log.'
+            : '',
+        summaryAddendum: '- **Documentation Consistency Check**: `PASSED` `tests/skills.test.mjs`',
+        dryRun: true,
+        verbose: true,
+      });
+
+      assert.doesNotMatch(result.summary, /\*\*Pull Request\*\*/);
+      assert.doesNotMatch(result.summary, /#89\b/);
+
+      // Headline, findings count, and status line stay outside <details>
+      const beforeFirstDetails = result.summary.split('<details>')[0];
+      assert.match(beforeFirstDetails, /^## PR Review Summary/m);
+      assert.match(beforeFirstDetails, /- \*\*Total Findings\*\*: 1/);
+      assert.match(beforeFirstDetails, /Findings have been analyzed and anchored to unified diff hunks below\./);
+      assert.doesNotMatch(beforeFirstDetails, /Specialist Lenses Inspected/);
+      assert.doesNotMatch(beforeFirstDetails, /Documentation Consistency Check/);
+
+      // Secondary sections are wrapped with GFM blank lines
+      assert.match(
+        result.summary,
+        /<details>\n<summary>Review Details<\/summary>\n\n[\s\S]*?- \*\*Specialist Lenses Inspected\*\*:[\s\S]*?- \*\*Documentation Consistency Check\*\*: `PASSED` `tests\/skills\.test\.mjs`\n\n<\/details>/
+      );
+      assert.match(
+        result.summary,
+        /<details>\n<summary>🏗️ Architecture & System Impact<\/summary>\n\n### 🏗️ Architecture & System Impact[\s\S]*?\n\n<\/details>/
+      );
+      assert.match(
+        result.summary,
+        /<details>\n<summary>🔬 Review Execution Diagnostics<\/summary>\n\n### 🔬 Review Execution Diagnostics[\s\S]*?\n\n<\/details>/
+      );
+    });
+
+    it('omits Pull Request bullet and folds Review Details when all subagents fail', async () => {
+      const result = await runReview({
+        prNumber: 89,
+        mode: 'quick',
+        diffText: sampleDiff,
+        prMetadata: { number: 89, title: 'feat: broken run' },
+        runnerFn: async () => {
+          throw new Error('Model unavailable');
+        },
+        summaryAddendum: '- **Documentation Consistency Check**: `SKIPPED` `tests/skills.test.mjs`',
+        dryRun: true,
+      });
+
+      assert.doesNotMatch(result.summary, /\*\*Pull Request\*\*/);
+      assert.doesNotMatch(result.summary, /#89\b/);
+
+      const beforeFirstDetails = result.summary.split('<details>')[0];
+      assert.match(beforeFirstDetails, /- \*\*Status\*\*: ❌ \*\*Execution Failed\*\*/);
+      assert.match(beforeFirstDetails, /Review was aborted and cannot approve the PR\./);
+      assert.doesNotMatch(beforeFirstDetails, /Specialist Lenses Inspected/);
+      assert.doesNotMatch(beforeFirstDetails, /Documentation Consistency Check/);
+
+      assert.match(
+        result.summary,
+        /<details>\n<summary>Review Details<\/summary>\n\n[\s\S]*?- \*\*Specialist Lenses Inspected\*\*:[\s\S]*?- \*\*Documentation Consistency Check\*\*: `SKIPPED` `tests\/skills\.test\.mjs`\n\n<\/details>/
+      );
+    });
+
+    it('omits Pull Request bullet and folds threads, addendum, and diagnostics on same_head incremental review', async () => {
+      const sha = '1111111111111111111111111111111111111111';
+      const mockExecGh = async (args) => {
+        if (args[0] === 'pr' && args[1] === 'view') {
+          return JSON.stringify({ headRefOid: sha, author: { login: 'dev' }, title: 'feat: unchanged' });
+        }
+        if (args[0] === 'api' && args.some((a) => a.includes('/reviews'))) {
+          return JSON.stringify([{ id: 1, commit_id: sha, body: '## PR Review Summary', submitted_at: '2026-01-01T00:00:00Z' }]);
+        }
+        if (args[0] === 'api' && args[1] === 'graphql') {
+          return JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  reviewThreads: {
+                    nodes: [
+                      {
+                        id: 'thread-1',
+                        isResolved: false,
+                        path: 'src/sample.js',
+                        line: 2,
+                        comments: {
+                          nodes: [
+                            { id: 'c1', author: { login: 'reviewer' }, body: '**[P1] Avoid debug log**' },
+                          ],
+                        },
+                      },
+                    ],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              },
+            },
+          });
+        }
+        return '[]';
+      };
+
+      const result = await runReview({
+        prNumber: 89,
+        repo: 'xpepper/pr-review-gemini',
+        mode: 'quick',
+        incremental: true,
+        diffText: sampleDiff,
+        execGhFn: mockExecGh,
+        summaryAddendum: '- **Documentation Consistency Check**: `PASSED` `tests/skills.test.mjs`',
+        dryRun: true,
+        verbose: true,
+      });
+
+      assert.equal(result.relationship, 'same_head');
+      assert.doesNotMatch(result.summary, /\*\*Pull Request\*\*/);
+      assert.doesNotMatch(result.summary, /#89\b/);
+
+      const beforeFirstDetails = result.summary.split('<details>')[0];
+      assert.match(beforeFirstDetails, /^## PR Review Summary/m);
+      assert.match(beforeFirstDetails, /has not changed since the last review/);
+      assert.doesNotMatch(beforeFirstDetails, /Documentation Consistency Check/);
+
+      assert.match(
+        result.summary,
+        /<details>\n<summary>Review Details<\/summary>\n\n- \*\*Documentation Consistency Check\*\*: `PASSED` `tests\/skills\.test\.mjs`\n\n<\/details>/
+      );
+      assert.match(
+        result.summary,
+        /<details>\n<summary>Review Thread Verification & Automated Resolution<\/summary>\n\n### Review Thread Verification & Automated Resolution[\s\S]*?\n\n<\/details>/
+      );
+      assert.match(
+        result.summary,
+        /<details>\n<summary>🔬 Review Execution Diagnostics<\/summary>\n\n### 🔬 Review Execution Diagnostics[\s\S]*?\n\n<\/details>/
+      );
+    });
+
+    it('wraps Prior Findings Revalidation and Review Thread Verification in <details> on incremental review', async () => {
+      const mockExecGh = async (args) => {
+        if (args[0] === 'pr' && args[1] === 'view') {
+          return JSON.stringify({ headRefOid: 'newsha123456', author: { login: 'dev' }, title: 'feat: follow-up' });
+        }
+        if (args[0] === 'api' && args.some((a) => a.includes('/reviews'))) {
+          return JSON.stringify([{
+            id: 1,
+            commit_id: 'oldsha123456',
+            submitted_at: '2026-01-01T00:00:00Z',
+            body: '### [P1] Old defect\n- **File**: `src/sample.js:2`\n- **Side**: RIGHT\n\nFix it.',
+          }]);
+        }
+        if (args[0] === 'api' && args.some((a) => a.includes('/comments'))) {
+          return '[]';
+        }
+        if (args[0] === 'api' && args[1] === 'graphql') {
+          return JSON.stringify({
+            data: {
+              repository: {
+                pullRequest: {
+                  reviewThreads: {
+                    nodes: [
+                      {
+                        id: 'thread-2',
+                        isResolved: false,
+                        path: 'src/sample.js',
+                        line: 2,
+                        comments: {
+                          nodes: [
+                            { id: 'c2', author: { login: 'reviewer' }, body: '**[P1] Old defect**' },
+                          ],
+                        },
+                      },
+                    ],
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                  },
+                },
+              },
+            },
+          });
+        }
+        return '';
+      };
+
+      const mockGit = async (args) => {
+        if (args[0] === 'merge-base' && args[1] === '--is-ancestor') return '';
+        if (args[0] === 'diff') return sampleDiff;
+        return '';
+      };
+
+      const result = await runReview({
+        prNumber: 89,
+        repo: 'xpepper/pr-review-gemini',
+        mode: 'quick',
+        incremental: true,
+        diffText: sampleDiff,
+        execGhFn: mockExecGh,
+        execGitFn: mockGit,
+        runnerFn: async () => '',
+        dryRun: true,
+      });
+
+      assert.equal(result.relationship, 'incremental');
+      assert.match(
+        result.summary,
+        /<details>\n<summary>Prior Findings Revalidation \(Incremental Re-Review\)<\/summary>\n\n### Prior Findings Revalidation \(Incremental Re-Review\)[\s\S]*?\n\n<\/details>/
+      );
+      assert.match(
+        result.summary,
+        /<details>\n<summary>Review Thread Verification & Automated Resolution<\/summary>\n\n### Review Thread Verification & Automated Resolution[\s\S]*?\n\n<\/details>/
+      );
+    });
+  });
 });
 

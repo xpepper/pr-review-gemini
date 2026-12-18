@@ -94,7 +94,7 @@ export function parseMarkdownFindings(input) {
   while ((match = headingSectionRegex.exec(text)) !== null) {
     const rawHeaderSeverity = match[1];
     const headerTitle = match[2]?.trim() || '';
-    const sectionBody = match[3] || '';
+    const sectionBody = truncateBeforeUnfencedDetailsClose(match[3] || '');
 
     // Extract fields from section body:
     // - **File**: `path` or File: path
@@ -152,7 +152,7 @@ export function parseMarkdownFindings(input) {
     const path = match[3];
     const line = match[4];
     const conf = match[5];
-    const commentary = match[6]?.trim() || '';
+    const commentary = truncateBeforeUnfencedDetailsClose(match[6] || '').trim();
 
     findings.push({
       title: '',
@@ -314,9 +314,94 @@ export function formatInlineComment(finding) {
   return parts.join('\n');
 }
 
+function escapeSummaryTitle(title) {
+  return String(title ?? '')
+    .replace(/\r?\n/g, ' ')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function updateFenceState(line, activeFence) {
+  const fenceMatch = line.match(/^[ ]{0,3}(`{3,}|~{3,})(.*)$/);
+  if (activeFence) {
+    if (
+      fenceMatch &&
+      fenceMatch[1][0] === activeFence[0] &&
+      fenceMatch[1].length >= activeFence.length &&
+      /^[ \t]*\r?$/.test(fenceMatch[2])
+    ) {
+      return { activeFence: null, inFence: true };
+    }
+    return { activeFence, inFence: true };
+  }
+  if (fenceMatch && !(fenceMatch[1][0] === '`' && fenceMatch[2].includes('`'))) {
+    return { activeFence: fenceMatch[1], inFence: true };
+  }
+  return { activeFence: null, inFence: false };
+}
+
+function truncateBeforeUnfencedDetailsClose(text) {
+  if (!text) return '';
+  const lines = text.split(/\r?\n/);
+  let activeFence = null;
+  const kept = [];
+
+  for (const line of lines) {
+    const state = updateFenceState(line, activeFence);
+    activeFence = state.activeFence;
+    if (!state.inFence && /^\s*<\/details>/i.test(line)) {
+      break;
+    }
+    kept.push(line);
+  }
+
+  return kept.join('\n');
+}
+
+function escapeCollapsibleBoundaryTags(content) {
+  const lines = content.split('\n');
+  let activeFence = null;
+
+  return lines
+    .map((line) => {
+      const state = updateFenceState(line, activeFence);
+      activeFence = state.activeFence;
+      if (state.inFence) {
+        return line;
+      }
+      return line.replace(
+        /(`+)[^\n]*?\1|<(\/?(?:details|summary)\b[^>]*)>|<(\/?(?:details|summary)(?=[\s/>]|$))/gi,
+        (match, codeTicks, fullTag, openTag) => {
+          if (codeTicks) return match;
+          if (fullTag) return `&lt;${fullTag}&gt;`;
+          return `&lt;${openTag}`;
+        }
+      );
+    })
+    .join('\n');
+}
+
+/**
+ * Wraps Markdown content in a GitHub Flavored Markdown collapsible `<details>` block.
+ * Keeps blank lines around the body so GitHub parses inner Markdown properly, and
+ * escapes delimiter/HTML tags that could break out of `<summary>` or `<details>`.
+ *
+ * @param {string} title - Summary label shown while collapsed
+ * @param {string} content - Markdown body inside the collapsible block
+ * @returns {string}
+ */
+export function formatCollapsibleSection(title, content) {
+  const cleanContent = typeof content === 'string' ? content.trim() : '';
+  if (!cleanContent) return '';
+  const safeTitle = escapeSummaryTitle(title);
+  const safeContent = escapeCollapsibleBoundaryTags(cleanContent);
+  return `<details>\n<summary>${safeTitle}</summary>\n\n${safeContent}\n\n</details>`;
+}
+
 /**
  * Formats the review summary body, appending any demoted or unanchored findings
- * to ensure all feedback is visible.
+ * inside a collapsible `<details>` block to ensure all feedback is visible without
+ * bloating the PR timeline.
  *
  * @param {object} params
  * @param {string} [params.summary=''] - Main review summary prose
@@ -357,7 +442,12 @@ export function formatReviewSummary({
       demotedLines.push(`- **[${item.severity}]** \`${loc}\`${reason}${title}${commentary}`);
     }
 
-    sections.push(demotedLines.join('\n'));
+    sections.push(
+      formatCollapsibleSection(
+        `Additional Findings (Unanchored / General) (${demotedFindings.length})`,
+        demotedLines.join('\n')
+      )
+    );
   }
 
   return sections.join('\n\n');
