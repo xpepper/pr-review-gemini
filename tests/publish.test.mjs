@@ -6,6 +6,7 @@ import {
   determineReviewEvent,
   formatInlineComment,
   formatReviewSummary,
+  formatCollapsibleSection,
   checkHeadFreshness,
   publishReview,
   MAX_INLINE_COMMENTS,
@@ -450,10 +451,41 @@ new file mode 100644
       });
 
       assert.match(formatted, /## Overall Review/);
-      assert.match(formatted, /Additional Findings/);
+      assert.match(formatted, /<details>\n<summary>Additional Findings \(Unanchored \/ General\) \(1\)<\/summary>\n\n### Additional Findings/);
+      assert.match(formatted, /\n\n<\/details>$/);
       assert.match(formatted, /\[P2\]/);
       assert.match(formatted, /src\/calc\.js:99/);
       assert.match(formatted, /outside diff hunks/);
+    });
+
+    it('formatCollapsibleSection wraps markdown content with GFM blank lines and skips empty content', () => {
+      assert.equal(formatCollapsibleSection('Details', ''), '');
+      assert.equal(formatCollapsibleSection('Details', '   \n  '), '');
+      assert.equal(
+        formatCollapsibleSection('Details', '  - item 1\n- item 2  '),
+        '<details>\n<summary>Details</summary>\n\n- item 1\n- item 2\n\n</details>'
+      );
+    });
+
+    it('parseMarkdownFindings excludes closing </details> tag from bullet commentary', () => {
+      const formatted = formatReviewSummary({
+        summary: '## PR Review Summary',
+        demotedFindings: [
+          {
+            severity: 'P2',
+            filePath: 'src/calc.js',
+            line: 99,
+            demoteReason: 'Line 99 is outside diff hunks',
+            commentary: 'Consider refactoring this helper.',
+          },
+        ],
+      });
+
+      const parsed = parseMarkdownFindings(formatted);
+      assert.equal(parsed.length, 1);
+      assert.equal(parsed[0].filePath, 'src/calc.js');
+      assert.equal(parsed[0].line, 99);
+      assert.doesNotMatch(parsed[0].commentary, /<\/details>/);
     });
 
     it('formatReviewSummary leaves clean summary when there are no demoted findings', () => {

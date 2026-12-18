@@ -622,8 +622,10 @@ export function synthesizeWalkthrough(extracted, prMetadata) {
   const deletedCount = components.filter((c) => c.status === 'deleted').length;
   const subsystemNames = Object.keys(subsystems);
 
-  const prTitle = prMetadata?.title ? ` for "${prMetadata.title}"` : '';
-  const prNum = prMetadata?.number ? `PR #${prMetadata.number}` : 'This pull request';
+  const rawTitle = typeof prMetadata?.title === 'string' ? prMetadata.title.trim() : '';
+  const isPlaceholderTitle = prMetadata?.number != null && rawTitle === `PR #${prMetadata.number}`;
+  const prTitle = rawTitle && !isPlaceholderTitle ? ` ("${rawTitle}")` : '';
+  const prNum = 'This pull request';
 
   const parts = [];
 

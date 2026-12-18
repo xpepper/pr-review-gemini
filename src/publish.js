@@ -145,7 +145,7 @@ export function parseMarkdownFindings(input) {
 
   // 4. Parse bullet-list style findings:
   // e.g. - **[P0]** `src/auth.js:45` (confidence: 0.9): Commentary
-  const bulletRegex = /(?:^|\n)\s*[-*]\s*(?:\*\*\[(P[0-3]|nit)\]\*\*|\[(P[0-3]|nit)\])\s*(?:`?([^`:\s]+):(\d+)`?)?\s*(?:\(confidence:\s*([0-9.]+%?)\))?:?\s*([\s\S]*?)(?=(?:\n\s*[-*]\s*(?:\*\*\[|\[)(?:P[0-3]|nit))|$)/gi;
+  const bulletRegex = /(?:^|\n)\s*[-*]\s*(?:\*\*\[(P[0-3]|nit)\]\*\*|\[(P[0-3]|nit)\])\s*(?:`?([^`:\s]+):(\d+)`?)?\s*(?:\(confidence:\s*([0-9.]+%?)\))?:?\s*([\s\S]*?)(?=(?:\n\s*[-*]\s*(?:\*\*\[|\[)(?:P[0-3]|nit))|\n\s*<\/details>|$)/gi;
 
   while ((match = bulletRegex.exec(text)) !== null) {
     const sev = match[1] || match[2];
@@ -315,8 +315,23 @@ export function formatInlineComment(finding) {
 }
 
 /**
+ * Wraps Markdown content in a GitHub Flavored Markdown collapsible `<details>` block.
+ * Keeps blank lines around the body so GitHub parses inner Markdown properly.
+ *
+ * @param {string} title - Summary label shown while collapsed
+ * @param {string} content - Markdown body inside the collapsible block
+ * @returns {string}
+ */
+export function formatCollapsibleSection(title, content) {
+  const cleanContent = typeof content === 'string' ? content.trim() : '';
+  if (!cleanContent) return '';
+  return `<details>\n<summary>${title}</summary>\n\n${cleanContent}\n\n</details>`;
+}
+
+/**
  * Formats the review summary body, appending any demoted or unanchored findings
- * to ensure all feedback is visible.
+ * inside a collapsible `<details>` block to ensure all feedback is visible without
+ * bloating the PR timeline.
  *
  * @param {object} params
  * @param {string} [params.summary=''] - Main review summary prose
@@ -357,7 +372,12 @@ export function formatReviewSummary({
       demotedLines.push(`- **[${item.severity}]** \`${loc}\`${reason}${title}${commentary}`);
     }
 
-    sections.push(demotedLines.join('\n'));
+    sections.push(
+      formatCollapsibleSection(
+        `Additional Findings (Unanchored / General) (${demotedFindings.length})`,
+        demotedLines.join('\n')
+      )
+    );
   }
 
   return sections.join('\n\n');
